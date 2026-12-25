@@ -15,6 +15,7 @@ SuperStar.exe 同级目录，不打进包，升级时只替 exe 和 _internal �
 import os
 
 ROOT = os.path.abspath(os.getcwd())
+ICON = os.path.join(ROOT, "images", "logo.ico")
 
 hiddenimports = [
     "launcher", "appenv", "gui",
@@ -73,6 +74,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=ICON if os.path.exists(ICON) else None,  # exe 文件/任务栏图标
 )
 
 coll = COLLECT(

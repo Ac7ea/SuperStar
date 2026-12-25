@@ -730,7 +730,14 @@ class App(tk.Tk):
 
     # ---------------- 界面
     def _set_icon(self):
-        """窗口/任务栏图标（有 images/logo.png 就用）"""
+        """窗口/任务栏/Alt+Tab 图标：优先用 images/logo.ico，没有再用 logo.png"""
+        try:
+            ico = appenv.find_resource("images", "logo.ico")
+            if os.path.exists(ico):
+                self.iconbitmap(default=ico)
+                return
+        except Exception:
+            pass
         try:
             p = appenv.find_resource("images", "logo.png")
             if os.path.exists(p):
