@@ -25,6 +25,7 @@ class NotificationService(ABC):
         self.name = self.__class__.__name__
         self.url = ""
         self.tg_chat_id = ""
+        self.default_title = "超星刷课"
         self._conf = None
         self.disabled = False
 
@@ -45,7 +46,7 @@ class NotificationService(ABC):
             成功返回配置字典，失败返回None
         """
         try:
-            config = configparser.ConfigParser()
+            config = configparser.ConfigParser(strict=False)
             config.read(self.CONFIG_PATH, encoding="utf8")
             return config['notification']
         except (KeyError, FileNotFoundError):
@@ -69,24 +70,26 @@ class NotificationService(ABC):
         pass
 
     @abstractmethod
-    def _send(self, message: str) -> None:
+    def _send(self, message: str, title: str = "") -> None:
         """
         发送通知消息，由子类实现
-        
+
         Args:
             message: 要发送的消息内容
+            title: 推送标题（不支持的渠道可忽略）
         """
         pass
 
-    def send(self, message: str) -> None:
+    def send(self, message: str, title: str = "") -> None:
         """
         发送通知消息的公共接口
-        
+
         Args:
             message: 要发送的消息内容
+            title: 推送标题，留空则用默认标题（超星刷课）
         """
         if not self.disabled:
-            self._send(message)
+            self._send(message, title or self.default_title)
 
 
 class NotificationFactory:
@@ -125,7 +128,7 @@ class DefaultNotification(NotificationService):
     def _init_service(self) -> None:
         pass
 
-    def _send(self, message: str) -> None:
+    def _send(self, message: str, title: str = "") -> None:
         pass
 
     def get_notification_from_config(self) -> NotificationService:
@@ -179,14 +182,16 @@ class ServerChan(NotificationService):
         self.url = self._conf['url']
         logger.info(f"已初始化Server酱通知服务，URL: {self.url}")
 
-    def _send(self, message: str) -> None:
+    def _send(self, message: str, title: str = "") -> None:
         """
         通过Server酱发送通知
         
         Args:
             message: 要发送的消息内容
+            title: 推送标题
         """
         params = {
+            'title': title or message,
             'text': message,  # 兼容两个版本的Server酱
             'desp': message,
         }
@@ -195,7 +200,7 @@ class ServerChan(NotificationService):
         }
 
         try:
-            response = requests.post(self.url, json=params, headers=headers)
+            response = requests.post(self.url, json=params, headers=headers, timeout=10)
             response.raise_for_status()
             result = response.json()
             logger.info(f"Server酱通知发送成功: {result}")
@@ -220,18 +225,19 @@ class Qmsg(NotificationService):
         self.url = self._conf['url']
         logger.info(f"已初始化Qmsg酱通知服务，URL: {self.url}")
 
-    def _send(self, message: str) -> None:
+    def _send(self, message: str, title: str = "") -> None:
         """
-        通过Qmsg酱发送通知
+        通过Qmsg酱发送通知（只支持 msg 字段，标题忽略）
         
         Args:
             message: 要发送的消息内容
+            title: 推送标题（Qmsg不支持，忽略）
         """
         params = {'msg': message}
         headers = {'Content-Type': 'application/json;charset=utf-8'}
 
         try:
-            response = requests.post(self.url, params=params, headers=headers)
+            response = requests.post(self.url, params=params, headers=headers, timeout=10)
             response.raise_for_status()
             result = response.json()
             logger.info(f"Qmsg酱通知发送成功: {result}")
@@ -256,17 +262,20 @@ class Bark(NotificationService):
         self.url = self._conf['url']
         logger.info(f"已初始化Bark通知服务，URL: {self.url}")
 
-    def _send(self, message: str) -> None:
+    def _send(self, message: str, title: str = "") -> None:
         """
         通过Bark发送通知
         
         Args:
             message: 要发送的消息内容
+            title: 推送标题（显示在通知顶部）
         """
         params = {'body': message}
+        if title:
+            params['title'] = title
 
         try:
-            response = requests.post(self.url, params=params)
+            response = requests.post(self.url, params=params, timeout=10)
             response.raise_for_status()
             result = response.json()
             logger.info(f"Bark通知发送成功: {result}")
@@ -290,21 +299,23 @@ class Telegram(NotificationService):
         self.url = self._conf['url']
         logger.info(f"已初始化Telegram通知服务，Chat_id: {self.tg_chat_id} URL: {self.url}")
 
-    def _send(self, message: str) -> None:
+    def _send(self, message: str, title: str = "") -> None:
         """
         通过Telegram发送通知
         
         Args:
             message: 要发送的消息内容
+            title: 推送标题
         """
+        text = f"<b>{title}</b>\n{message}" if title else message
         params = {
             'chat_id': self.tg_chat_id,
-            'text': message,
+            'text': text,
             'parse_mode': 'HTML'
         }
 
         try:
-            response = requests.post(self.url, data=params)
+            response = requests.post(self.url, data=params, timeout=10)
             response.raise_for_status()
             result = response.json()
             if result.get('ok'):

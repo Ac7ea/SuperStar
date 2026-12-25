@@ -17,6 +17,7 @@ from typing import Any
 
 from tqdm import tqdm
 
+import appenv
 from api.answer import Tiku
 from api.base import Chaoxing, Account, StudyResult
 from api.exceptions import LoginError, InputFormatError
@@ -50,7 +51,7 @@ def str_to_bool(value):
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
-PROFILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".run_profile.json")
+PROFILE_PATH = os.path.join(appenv.app_dir(), ".run_profile.json")
 
 
 def _load_profile():
@@ -154,7 +155,8 @@ def parse_args():
 
 def load_config_from_file(config_path):
     """从配置文件加载设置"""
-    config = configparser.ConfigParser()
+    # strict=False：容忍被人为写重复的节（例如两个 [common]），避免直接报错退出
+    config = configparser.ConfigParser(strict=False)
     config.read(config_path, encoding="utf8")
     
     common_config: dict[str, Any] = {}
@@ -726,6 +728,18 @@ def format_time(num, suffix='', divisor=''):
     return f"{mins:02d}:{sec:02d}"
 
 
+def _notify(notification, message: str) -> None:
+    """发外部推送：标题带服务名，多账号时带上账号名（由 multi_run 通过环境变量传入）"""
+    name = (os.environ.get("SUPERSTAR_ACCOUNT_NAME") or "").strip()
+    title = f"超星刷课 · {name}" if name else "超星刷课"
+    if name:
+        message = f"[{name}] {message}"
+    try:
+        notification.send(message, title=title)
+    except Exception as _e:  # 通知失败不影响主流程
+        logger.warning(f"发送外部通知失败: {_e}")
+
+
 def main():
     """主程序入口"""
     try:
@@ -808,7 +822,7 @@ def main():
             _done_all += _course_done
         
         logger.info("所有课程学习任务已完成")
-        notification.send("chaoxing : 所有课程学习任务已完成")
+        _notify(notification, "chaoxing : 所有课程学习任务已完成")
         
     except SystemExit as e:
         if e.code != 0:
@@ -819,10 +833,7 @@ def main():
     except BaseException as e:
         logger.error(f"错误: {type(e).__name__}: {e}")
         logger.error(traceback.format_exc())
-        try:
-            notification.send(f"chaoxing : 出现错误 {type(e).__name__}: {e}\n{traceback.format_exc()}")
-        except Exception:
-            pass  # 如果通知发送失败，忽略异常
+        _notify(notification, f"chaoxing : 出现错误 {type(e).__name__}: {e}\n{traceback.format_exc()}")
         raise e
 
 

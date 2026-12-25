@@ -202,7 +202,7 @@ class Tiku:
         从默认配置文件查询配置, 如果未能查到, 停用题库
         """
         try:
-            config = configparser.ConfigParser()
+            config = configparser.ConfigParser(strict=False)
             config.read(self.CONFIG_PATH, encoding="utf8")
             return config['tiku']
         except (KeyError, FileNotFoundError):

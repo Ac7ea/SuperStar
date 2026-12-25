@@ -1,0 +1,11 @@
+# 统一换行符：bat 用 CRLF，其余按仓库默认（LF）
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.py text eol=lf
+*.md text eol=lf
+*.spec text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.ini text eol=lf
+*.json text eol=lf

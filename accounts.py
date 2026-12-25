@@ -19,7 +19,9 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+import appenv
+
+ROOT = appenv.app_dir()
 DEFAULT_FILE = os.path.join(ROOT, "accounts.json")
 
 
@@ -197,7 +199,7 @@ def cmd_run(accounts, args):
     if not enabled:
         print("没有启用的账号")
         return 1
-    cmd = [sys.executable, os.path.join(ROOT, "multi_run.py"), "--accounts", args.file]
+    cmd = appenv.subprocess_cmd("multi_run.py", ["--accounts", args.file])
     if args.names:
         names = [n.strip() for n in args.names.split(",") if n.strip()]
         unknown = [n for n in names if not find(accounts, n)]

@@ -44,6 +44,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import appenv
+
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 _PRINT_LOCK = threading.Lock()
 # 这些行会实时打印到控制台（完整内容仍在 runs/<name>/run.log）
@@ -270,7 +272,7 @@ def _pump(proc, log, name):
             _emit(name, line)
     return tail
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = appenv.app_dir()
 RUNS = os.path.join(ROOT, "runs")
 
 
@@ -337,8 +339,16 @@ def fetch_course_list(acc):
 
     try:
         SessionManager.get_session().cookies.clear()
-        cx = Chaoxing(account=Account(acc["username"], acc["password"]), tiku=_shared_tiku())
-        state = cx.login()
+        use_cookies = bool(acc.get("use_cookies"))
+        if use_cookies:
+            # 交互选课时 cookie 登录需要根目录 cookies.txt，临时写入后恢复
+            cookie_text = (acc.get("cookies") or "").strip() or (backup or "")
+            if cookie_text:
+                with open(gc.COOKIES_PATH, "w", encoding="utf8") as f:
+                    f.write(cookie_text)
+        cx = Chaoxing(account=Account(acc.get("username") or "", acc.get("password") or ""),
+                      tiku=_shared_tiku())
+        state = cx.login(login_with_cookies=use_cookies)
         if not state.get("status"):
             raise RuntimeError(state.get("msg") or "登录失败")
         return cx.get_course_list()
@@ -384,7 +394,8 @@ def interactive_select(accounts, path):
     for i, a in enumerate(accounts, 1):
         courses = ",".join(str(c) for c in (a.get("courses") or [])) or "未设置"
         flag = "" if a.get("enabled", True) else "  [已禁用]"
-        print(f'  {i}) {a.get("name") or a["username"]}  {_mask_user(a["username"])}  '
+        who = _mask_user(a.get("username") or "") if a.get("username") else "cookie 登录"
+        print(f'  {i}) {a.get("name") or who}  {who}  '
               f'课程:{courses}  模式:{a.get("mode", "both")}{flag}')
 
     raw = input("选择要运行的账号（如 1,3；回车=全部；q=退出）: ").strip()
@@ -400,11 +411,11 @@ def interactive_select(accounts, path):
         selected = list(accounts)
         print("将运行全部账号")
     else:
-        print("将运行：" + "、".join(a.get("name") or a["username"] for a in selected))
+        print("将运行：" + "、".join(a.get("name") or a.get("username") or "cookie 账号" for a in selected))
 
     changed = False
     for a in selected:
-        name = a.get("name") or a["username"]
+        name = a.get("name") or a.get("username") or "cookie 账号"
         print(f"\n[{name}] 正在登录并获取课程...")
         courses = None
         try:
@@ -442,18 +453,32 @@ def interactive_select(accounts, path):
 
 
 def prepare_dir(acc):
-    name = safe_name(acc.get("name") or acc["username"])
+    name = safe_name(acc.get("name") or acc.get("username"))
     d = os.path.join(RUNS, name)
     os.makedirs(d, exist_ok=True)
 
-    cfg = os.path.join(ROOT, "config.ini")
+    cfg = appenv.ensure_config()
     if os.path.exists(cfg):
         shutil.copy2(cfg, os.path.join(d, "config.ini"))
 
     res_src = os.path.join(ROOT, "resource")
+    if not os.path.isdir(res_src):
+        res_src = appenv.find_resource("resource")
     res_dst = os.path.join(d, "resource")
     if os.path.isdir(res_src) and not os.path.isdir(res_dst):
         shutil.copytree(res_src, res_dst)
+
+    # Cookie 登录：账号自带 cookie 优先，否则回退到根目录 cookies.txt
+    if acc.get("use_cookies"):
+        cookie_text = (acc.get("cookies") or "").strip()
+        if not cookie_text:
+            root_ck = os.path.join(ROOT, "cookies.txt")
+            if os.path.exists(root_ck):
+                with open(root_ck, "r", encoding="utf8", errors="ignore") as f:
+                    cookie_text = f.read().strip()
+        if cookie_text:
+            with open(os.path.join(d, "cookies.txt"), "w", encoding="utf8") as f:
+                f.write(cookie_text)
 
     # 每个账号自己的课程 enc 缓存
     enc_map = acc.get("homework_enc") or {}
@@ -468,10 +493,24 @@ def prepare_dir(acc):
     return d
 
 
+def _auth_args(acc):
+    """认证参数：普通账号用 -u/-p，Cookie 模式追加 --use-cookies"""
+    cmd = []
+    username = str(acc.get("username") or "").strip()
+    password = str(acc.get("password") or "").strip()
+    if username:
+        cmd += ["-u", username]
+    if password:
+        cmd += ["-p", password]
+    if acc.get("use_cookies"):
+        cmd.append("--use-cookies")
+    return cmd
+
+
 def chapter_cmd(acc):
-    cmd = [sys.executable, os.path.join(ROOT, "main.py"),
-           "-u", acc["username"], "-p", acc["password"],
-           "-s", str(acc.get("speed", 2)), "-j", str(acc.get("jobs", 2))]
+    cmd = appenv.subprocess_cmd("main.py")
+    cmd += _auth_args(acc)
+    cmd += ["-s", str(acc.get("speed", 2)), "-j", str(acc.get("jobs", 2))]
     courses = acc.get("courses") or []
     if courses:
         cmd += ["-l", ",".join(str(c) for c in courses)]
@@ -485,9 +524,9 @@ def chapter_cmd(acc):
 
 
 def homework_cmd(acc, course):
-    cmd = [sys.executable, os.path.join(ROOT, "do_homework.py"),
-           "-u", acc["username"], "-p", acc["password"],
-           "--all", "--course", str(course)]
+    cmd = appenv.subprocess_cmd("do_homework.py")
+    cmd += _auth_args(acc)
+    cmd += ["--all", "--course", str(course)]
     if acc.get("no_cache"):
         cmd.append("--no-cache")
     seed = acc.get("homework_seed")
@@ -518,7 +557,7 @@ def steps_for(acc):
 
 
 def run_one(acc, dry_run=False):
-    name = safe_name(acc.get("name") or acc["username"])
+    name = safe_name(acc.get("name") or acc.get("username"))
     d = prepare_dir(acc) if not dry_run else os.path.join(RUNS, name)
     steps = steps_for(acc)
     results = []
@@ -539,7 +578,8 @@ def run_one(acc, dry_run=False):
 
     log_path = os.path.join(d, "run.log")
     with open(log_path, "a", encoding="utf8") as log:
-        log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} | {acc.get('name')} | {acc['username']} =====\n")
+        log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} | {acc.get('name')} | "
+                  f"{acc.get('username') or 'cookie 登录'} =====\n")
         for label, cmd in steps:
             log.write(f"\n--- {label} ---\n")
             log.flush()
@@ -552,9 +592,11 @@ def run_one(acc, dry_run=False):
                     _STATUS.setdefault(name, {})["state"] = "运行中"
                 p = subprocess.Popen(cmd, cwd=d, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                     creationflags=0x08000000 if os.name == "nt" else 0,
                                      env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                                           "PYTHONUNBUFFERED": "1", "TQDM_DISABLE": "1",
-                                          "SUPERSTAR_NONINTERACTIVE": "1"})
+                                          "SUPERSTAR_NONINTERACTIVE": "1",
+                                          "SUPERSTAR_ACCOUNT_NAME": name})
                 with _CHILDREN_LOCK:
                     _CHILDREN[name] = p.pid
                 _stop_hb = threading.Event()
@@ -624,7 +666,7 @@ def main():
     accounts = [a for a in accounts if a.get("enabled", True)]
     if args.only:
         want = {x.strip() for x in args.only.split(",") if x.strip()}
-        accounts = [a for a in accounts if safe_name(a.get("name") or a["username"]) in want]
+        accounts = [a for a in accounts if safe_name(a.get("name") or a.get("username")) in want]
     if not accounts:
         raise SystemExit("没有要运行的账号")
 

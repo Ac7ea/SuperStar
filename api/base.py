@@ -592,6 +592,9 @@ class Chaoxing:
         play_time = int(_job["playTime"]) // 1000
         last_log_time = 0
         _next_pct = 10
+        if duration and play_time > 0:
+            # 已看过一部分/已看完时，从下一个 10% 开始报，避免开场狂刷一串 100%
+            _next_pct = min(110, (int(play_time / duration * 100) // 10 + 1) * 10)
         last_iter = time.time()
         wait_time = int(random.uniform(30, 90))
         if _speed > 1:
@@ -600,17 +603,28 @@ class Chaoxing:
 
         logger.info(f"开始任务: {_job['name']}, 总时长: {duration}s, 已进行: {play_time}s, 倍速: {_speed}x")
 
+        # 带 attDuration 的课程大概率开了防作弊（要求实际观看时长/禁倍速），倍速容易一直不通过
+        if _speed > 1 and _job.get("attDuration"):
+            logger.warning(
+                "该视频带防作弊参数 attDuration={}s，倍速 {}x 可能不被平台认可，若一直 isPassed=false 请改用 1 倍速",
+                _job.get("attDuration"), _speed)
+
         pbar = tqdm(total=duration, initial=play_time, desc=_job["name"],
                     unit_scale=True, bar_format='{l_bar}{bar}| {n_fmt}/{total_fmt}')
 
         forbidden_retry = 0
         max_forbidden_retry = 2
+        # 到 100% 后平台仍不通过（isPassed=false）时最多再试几次，避免无限刷请求（正常视频 1~2 次就过）
+        max_end_retry = 5
+        end_retry = 0
 
         passed, state = self.video_progress_log(_session, _course, _job, _job_info, _dtoken, duration, duration,
                                                 _type, headers=headers, _isdrag=4)
         if passed:
             logger.info("任务瞬间完成: {}", _job['name'])
             return StudyResult.SUCCESS
+        if play_time >= duration:
+            end_retry = 1  # 上面这次“瞬间完成”已算一次
 
         while not passed:
             # Sometimes the last request needs to be sent several times to complete the task
@@ -641,6 +655,18 @@ class Chaoxing:
 
                 elif not passed and state != 200:
                     return StudyResult.ERROR
+
+                # 已看满但平台仍不判通过：不能让 while 死循环，数满次数就放弃该任务点
+                if not passed and play_time >= duration:
+                    end_retry += 1
+                    if end_retry >= max_end_retry:
+                        logger.warning(
+                            "视频已看满 100% ({:.0f}/{:.0f}s) 但平台仍返回 isPassed=false（已重试 {} 次），"
+                            "放弃该任务点: {}\n"
+                            "  常见原因：课程开了防作弊（禁止倍速 / 要求实际观看时长 attDuration / 人脸抓拍）；"
+                            "建议改 1 倍速重跑，或到网页上看该视频是否真完成",
+                            play_time, duration, end_retry, _job['name'])
+                        return StudyResult.ERROR
 
                 wait_time = int(random.uniform(30, 90))
                 last_log_time = play_time

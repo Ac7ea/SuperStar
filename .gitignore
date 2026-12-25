@@ -185,3 +185,8 @@ _orgtest.txt
 _login*.png
 _captcha*.png
 _pw_install.log
+
+# --- 需要提交的构建/模板文件（要写在上面忽略规则之后才能生效）---
+!build.spec
+!config_template.ini
+!requirements.local.txt

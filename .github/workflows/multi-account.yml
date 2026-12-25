@@ -1,10 +1,10 @@
 name: 多账号刷课
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [ main ]
-  # schedule:
+  workflow_dispatch:   # 默认手动触发；配好 Secrets（ACCOUNTS_JSON / TIKU_*）后可取消下面注释
+  #push:
+  #  branches: [ main ]
+  #schedule:
   #   - cron: "0 0 * * *"
 
 jobs:

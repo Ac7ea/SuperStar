@@ -7,9 +7,9 @@ import shutil
 import subprocess
 import tempfile
 
-_BASE = os.path.dirname(os.path.abspath(__file__))
-_ROOT = os.path.dirname(_BASE)
-_SCRIPT = os.path.join(_ROOT, "_mathjax", "tex2svg.js")
+import appenv
+
+_SCRIPT = appenv.find_resource("_mathjax", "tex2svg.js")
 _NODE = shutil.which("node")
 
 MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)", re.S)

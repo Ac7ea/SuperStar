@@ -140,7 +140,7 @@ _WHISPER = None
 
 def load_math_format():
     import configparser
-    cfg = configparser.ConfigParser()
+    cfg = configparser.ConfigParser(strict=False)
     try:
         cfg.read("config.ini", encoding="utf8")
         return cfg.getboolean("answer", "math_format", fallback=True)
@@ -154,7 +154,7 @@ MATH_FORMAT = load_math_format()
 def load_asr_config():
     """读取 [asr] 配置；默认本地 faster-whisper，engine=off 可关闭"""
     import configparser
-    cfg = configparser.ConfigParser()
+    cfg = configparser.ConfigParser(strict=False)
     try:
         cfg.read("config.ini", encoding="utf8")
     except Exception:
